@@ -48,14 +48,15 @@ _OPTS = {
 # is not enough: _probe() validates every candidate and the loop keeps walking. These names
 # are validated by yt-dlp itself, so an unknown one merely wastes a single attempt.
 _CLIENTS = [
+    "default",
+    "visionos",
+    "tv_samsung",
+    "web_embedded",
+    "mweb",
     "android",
     "ios",
-    "default",
-    "android_vr",
-    "ios_downgraded",
     "tv",
     "tv_simply",
-    "mweb",
     "web_safari",
     "web",
 ]
@@ -117,29 +118,36 @@ _CLIENT_BY_CODE = {
     "ANDROID_VR": "android_vr",
     "IOS": "ios",
     "TVHTML5": "tv",
+    "TVHTML5_SAMSUNG": "tv_samsung",
     "TVHTML5_SIMPLY_EMBEDDED_PLAYER": "tv_simply",
     "MWEB": "mweb",
     "WEB": "web",
     "WEB_SAFARI": "web_safari",
     "WEB_EMBEDDED_PLAYER": "web_embedded",
+    "VISIONOS": "visionos",
 }
 
 
 def _probe(url, headers=None):
-    """Cheap Range request that confirms a resolved URL actually serves bytes.
+    """Confirm a resolved URL serves bytes the exact way Media3 will ask for them.
 
-    YouTube signs every media URL for the exact client that produced it, and clients that
-    now require a PO Token (or whose signature has gone stale) hand back a URL that answers
-    403 the moment Media3 fetches it. Extracting a URL is therefore not enough - without
-    this check the client ladder stops on the first client that *looks* successful and
-    playback then dies with "This video is unavailable", which the player hides by skipping
-    to the next item. Probing here is what turns that into "try the next client"."""
+    Media3's DefaultHttpDataSource opens with NO Range header (position=0, length unset)
+    and sends Accept-Encoding: gzip, replaying only the yt-dlp headers StreamHeaders keeps.
+    The old bytes=0-1 probe let android_vr's itag 18 URLs through: they answer 206 to a
+    bounded Range but 403 to Media3's open-ended request, so playback died immediately with
+    a 403 even though extraction "succeeded". Probing without Range rejects those URLs and
+    makes the ladder keep walking to a client that actually plays."""
     if not url or not str(url).startswith(("http://", "https://")):
         return False
     import urllib.request
 
-    request = urllib.request.Request(str(url), headers=dict(headers or {}), method="GET")
-    request.add_header("Range", "bytes=0-1")
+    safe = {
+        str(k): str(v)
+        for k, v in (headers or {}).items()
+        if str(k).lower() not in ("accept-encoding", "range", "connection")
+    }
+    safe["Accept-Encoding"] = "identity"
+    request = urllib.request.Request(str(url), headers=safe, method="GET")
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
             ctype = (response.headers.get("Content-Type") or "").lower()
