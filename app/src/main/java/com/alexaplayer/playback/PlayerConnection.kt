@@ -87,8 +87,8 @@ class PlayerConnection(context: Context) {
         override fun onEvents(player: Player, events: Player.Events) = publish()
 
         override fun onPlayerError(error: PlaybackException) {
-            val item = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
-            val uri = runCatching { player.currentMediaItem?.localConfiguration?.uri }.getOrNull()
+            val item = runCatching { player?.currentMediaItem?.mediaId }.getOrNull()
+            val uri = runCatching { player?.currentMediaItem?.localConfiguration?.uri }.getOrNull()
             val cause = generateSequence<Throwable>(error) { it.cause }.joinToString(" | ") { t -> "${t::class.java.simpleName}:${t.message.orEmpty()}" }
             ErrorLog.log("playback", "error code=${error.errorCode} mediaId=$item uri=$uri cause=$cause", error)
             _errors.tryEmit(mapError(error))
