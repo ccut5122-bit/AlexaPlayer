@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,7 @@ import com.alexaplayer.core.designsystem.theme.AlexaRadius
 import com.alexaplayer.core.designsystem.theme.AlexaSizes
 import com.alexaplayer.core.designsystem.theme.AlexaSpacing
 import com.alexaplayer.core.designsystem.theme.AlexaTheme
+import com.alexaplayer.core.designsystem.component.liquidGlass
 import com.alexaplayer.core.model.Song
 import com.alexaplayer.ui.component.AlbumRowItem
 import com.alexaplayer.ui.component.PlaylistCard
@@ -251,11 +253,12 @@ private fun QuickPlayCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = AlexaSpacing.lg, vertical = AlexaSpacing.sm)
-            .clip(RoundedCornerShape(AlexaRadius.lg))
+            .liquidGlass(shape = RoundedCornerShape(AlexaRadius.xl), alpha = 0.68f)
             .background(
                 Brush.linearGradient(
                     listOf(
-                        extended.accentCyan.copy(alpha = 0.16f),
+                        extended.accentCyan.copy(alpha = 0.10f),
+                        Color.Transparent,
                         extended.accentViolet.copy(alpha = 0.12f),
                     ),
                 ),

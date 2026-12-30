@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.alexaplayer.R
 import com.alexaplayer.core.designsystem.component.AlexaIconButton
 import com.alexaplayer.core.designsystem.component.Artwork
+import com.alexaplayer.core.designsystem.component.liquidGlass
 import com.alexaplayer.core.designsystem.theme.AlexaRadius
 import com.alexaplayer.core.designsystem.theme.AlexaSpacing
 import com.alexaplayer.core.designsystem.theme.SongMetaStyle
@@ -54,7 +55,8 @@ fun MiniPlayer(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .padding(horizontal = AlexaSpacing.sm, vertical = AlexaSpacing.xs)
+            .liquidGlass(shape = RoundedCornerShape(AlexaRadius.lg), alpha = 0.82f),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

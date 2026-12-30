@@ -105,7 +105,7 @@ class MediaStoreScanner(
                 if (excludedFolders.any { it.isNotBlank() && uri.startsWith("$it/") }) continue
 
                 val albumId = cursor.getLong(albumIdCol)
-                val seconds = cursor.getLong(durationCol).coerceAtLeast(0L)
+                val durationMs = cursor.getLong(durationCol).coerceAtLeast(0L)
 
                 result += SongEntity(
                     id = cursor.getLong(idCol),
@@ -115,7 +115,7 @@ class MediaStoreScanner(
                     album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }.orEmpty(),
                     albumId = albumId,
                     artistId = cursor.getLong(artistIdCol),
-                    durationMs = seconds * 1000L,
+                    durationMs = durationMs,
                     trackNumber = cursor.getInt(trackCol),
                     year = cursor.getInt(yearCol),
                     uri = uri,

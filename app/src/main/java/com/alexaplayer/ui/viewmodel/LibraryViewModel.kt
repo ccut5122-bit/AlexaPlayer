@@ -87,10 +87,10 @@ class LibraryViewModel(
         libraryData,
         library.songCount,
     ) { tab, filter, sortOrder, data, count ->
-        val visibleSongs = if (filter == LibraryFilter.FAVORITES) {
-            data.songs.filter { it.isFavorite }
-        } else {
-            data.songs
+        val visibleSongs = when {
+            tab == LibraryTab.FAVORITES || filter == LibraryFilter.FAVORITES ->
+                data.songs.filter { it.isFavorite }
+            else -> data.songs
         }
         LibraryUiState(
             tab = tab,

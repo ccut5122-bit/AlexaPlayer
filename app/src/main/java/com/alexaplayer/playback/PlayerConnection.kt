@@ -17,6 +17,7 @@ import com.alexaplayer.core.model.PlaybackRequest
 import com.alexaplayer.core.model.PlaybackState
 import com.alexaplayer.core.model.RepeatMode
 import com.alexaplayer.core.model.Song
+import com.alexaplayer.util.ErrorLog
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +87,7 @@ class PlayerConnection(context: Context) {
         override fun onEvents(player: Player, events: Player.Events) = publish()
 
         override fun onPlayerError(error: PlaybackException) {
+            ErrorLog.log("playback", "player error code=${error.errorCode}", error)
             _errors.tryEmit(mapError(error))
             publish()
         }
@@ -98,7 +100,9 @@ class PlayerConnection(context: Context) {
         controllerFuture = future
         future.addListener(
             {
-                val newController = runCatching { future.get() }.getOrNull()
+                val newController = runCatching { future.get() }
+                    .onFailure { ErrorLog.log("playback", "controller connect failed", it) }
+                    .getOrNull()
                 controller = newController
                 _connected.value = newController != null
                 newController?.addListener(listener)
@@ -122,16 +126,24 @@ class PlayerConnection(context: Context) {
     // --- transport -------------------------------------------------------------
 
     fun play(request: PlaybackRequest) {
-        val player = controller ?: return
-        if (request.songs.isEmpty()) return
-        remember(request.songs)
-        val items: List<MediaItem> = request.songs.toMediaItems()
-        val startIndex = request.startIndex.coerceIn(0, items.lastIndex)
-        player.setMediaItems(items, startIndex, request.startPositionMs)
-        player.shuffleModeEnabled = request.shuffle
-        player.repeatMode = request.repeatMode.toPlayerMode()
-        player.prepare()
-        player.play()
+        val player = controller ?: run {
+            ErrorLog.log("playback", "play ignored: controller not connected")
+            return
+        }
+        if (request.songs.isEmpty()) {
+            ErrorLog.log("playback", "play ignored: empty queue")
+            return
+        }
+        runCatching {
+            remember(request.songs)
+            val items: List<MediaItem> = request.songs.toMediaItems()
+            val startIndex = request.startIndex.coerceIn(0, items.lastIndex)
+            player.setMediaItems(items, startIndex, request.startPositionMs.coerceAtLeast(0L))
+            player.shuffleModeEnabled = request.shuffle
+            player.repeatMode = request.repeatMode.toPlayerMode()
+            player.prepare()
+            player.play()
+        }.onFailure { ErrorLog.log("playback", "play failed", it) }
     }
 
     fun togglePlayPause() {

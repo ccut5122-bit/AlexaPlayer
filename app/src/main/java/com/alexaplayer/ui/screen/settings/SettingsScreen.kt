@@ -19,11 +19,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alexaplayer.R
 import com.alexaplayer.core.designsystem.theme.AlexaRadius
 import com.alexaplayer.core.designsystem.theme.AlexaSpacing
@@ -32,6 +36,7 @@ import com.alexaplayer.core.model.ThemeMode
 import com.alexaplayer.data.prefs.Settings
 import com.alexaplayer.ui.component.AlexaTopBar
 import com.alexaplayer.ui.component.SectionHeader
+import com.alexaplayer.util.ErrorLog
 
 @Composable
 fun SettingsScreen(
@@ -222,6 +227,53 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+
+            item(key = "error_log") {
+                SectionHeader(
+                    title = "Error log",
+                    modifier = Modifier.padding(
+                        start = AlexaSpacing.lg,
+                        end = AlexaSpacing.lg,
+                        top = AlexaSpacing.xl,
+                    ),
+                )
+                val logs by ErrorLog.entries.collectAsStateWithLifecycle()
+                val visible = logs.takeLast(20).asReversed()
+                val clipboard = LocalClipboardManager.current
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = AlexaSpacing.lg)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(AlexaRadius.md))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(AlexaSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AlexaSpacing.xs),
+                ) {
+                    if (visible.isEmpty()) {
+                        Text(
+                            text = "No errors logged.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        visible.forEach { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(AlexaSpacing.sm)) {
+                            ThemeChip(
+                                label = "Copy",
+                                selected = false,
+                                onClick = { clipboard.setText(AnnotatedString(ErrorLog.dump())) },
+                            )
+                            ThemeChip(label = "Clear", selected = false, onClick = { ErrorLog.clear() })
+                        }
+                    }
                 }
             }
         }
