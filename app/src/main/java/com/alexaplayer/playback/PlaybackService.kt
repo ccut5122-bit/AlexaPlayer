@@ -28,6 +28,7 @@ import com.alexaplayer.MainActivity
 import com.alexaplayer.R
 import com.alexaplayer.core.model.AudioFocusBehaviour
 import com.alexaplayer.core.util.DispatcherProvider
+import com.alexaplayer.util.ErrorLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Owns playback.
@@ -59,6 +61,7 @@ class PlaybackService : MediaSessionService() {
     private var resumeAfterFocusLoss = false
     private var gaplessPlayback = true
     private var notificationEnabled = true
+    private val autoFixAttempts = mutableMapOf<Long, Long>()
 
     /** Exposed for the in-app player so it can resolve titles and favourite state. */
     var container: com.alexaplayer.di.AppContainer? = null
@@ -247,6 +250,51 @@ private val playerListener = object : Player.Listener {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val item = player.currentMediaItem
+            val songId = item?.songId()
+            val uri = item?.localConfiguration?.uri?.toString()
+            val videoId = songId?.let { StreamIds.of(it) }
+            val cause = generateSequence<Throwable>(error) { it.cause }.joinToString(" | ") { "${it::class.java.simpleName}:${it.message.orEmpty()}" }
+            ErrorLog.log("playback", "service error code=${error.errorCode} mediaId=$videoId uri=$uri cause=$cause", error)
+
+            // Auto-fix: for expired/bad YouTube stream URLs, re-resolve and retry same item.
+            val isSourceIssue = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
+            if (isSourceIssue && songId != null && videoId != null && uri?.startsWith("http") == true) {
+                val now = System.currentTimeMillis()
+                val last = autoFixAttempts[songId] ?: 0L
+                if (now - last > 30_000L) {
+                    autoFixAttempts[songId] = now
+                    val index = player.currentMediaItemIndex
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    val playWhenReady = player.playWhenReady
+                    serviceScope.launch {
+                        runCatching {
+                            val bridge = container?.youtubeBridge ?: return@runCatching
+                            val stream = bridge.resolve(videoId, 1080)
+                            val fresh = bridge.toSong(stream).toMediaItem()
+                            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                if (player.currentMediaItem?.songId() == songId) {
+                                    player.replaceMediaItem(index, fresh)
+                                    player.prepare()
+                                    player.seekTo(index, pos)
+                                    player.playWhenReady = playWhenReady
+                                    ErrorLog.log("playback", "auto-fixed stream for $videoId (re-resolved)")
+                                }
+                            }
+                        }.onFailure {
+                            ErrorLog.log("playback", "auto-fix failed for $videoId", it)
+                        }
+                    }
+                    return
+                }
+            }
+
             // Keep the queue intact: skip to the next item so a broken file does not
             // stop the whole session, and let the UI report it from the error flow.
             val hasNext = player.hasNextMediaItem()
