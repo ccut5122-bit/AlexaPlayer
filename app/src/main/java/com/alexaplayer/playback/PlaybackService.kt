@@ -254,7 +254,7 @@ private val playerListener = object : Player.Listener {
             val songId = item?.songId()
             val uri = item?.localConfiguration?.uri?.toString()
             val videoId = songId?.let { StreamIds.of(it) }
-            val cause = generateSequence<Throwable>(error) { it.cause }.joinToString(" | ") { "${it::class.java.simpleName}:${it.message.orEmpty()}" }
+            val cause = generateSequence<Throwable>(error) { it.cause }.joinToString(" | ") { t -> "${t::class.java.simpleName}:${t.message.orEmpty()}" }
             ErrorLog.log("playback", "service error code=${error.errorCode} mediaId=$videoId uri=$uri cause=$cause", error)
 
             // Auto-fix: for expired/bad YouTube stream URLs, re-resolve and retry same item.
