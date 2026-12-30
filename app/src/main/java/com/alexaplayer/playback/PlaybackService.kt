@@ -79,7 +79,7 @@ class PlaybackService : MediaSessionService() {
                     DefaultDataSource.Factory(
                         this,
                         ResolvingDataSource.Factory(
-                            DefaultHttpDataSource.Factory().setUserAgent(STREAM_USER_AGENT),
+                            DefaultHttpDataSource.Factory(),
                         ) { dataSpec ->
                             val headers = StreamHeaders.of(dataSpec.uri.toString())
                             if (headers.isEmpty()) dataSpec else dataSpec.withRequestHeaders(headers)
@@ -276,7 +276,8 @@ private val playerListener = object : Player.Listener {
                     serviceScope.launch {
                         runCatching {
                             val bridge = container?.youtubeBridge ?: return@runCatching
-                            val stream = bridge.resolve(videoId, 1080)
+                            val failedClient = clientCodeFromStreamUrl(uri)
+                            val stream = bridge.resolveRetry(videoId, 1080, failedClient)
                             val fresh = bridge.toSong(stream).toMediaItem()
                             withContext(kotlinx.coroutines.Dispatchers.Main) {
                                 if (player.currentMediaItem?.songId() == songId) {
@@ -284,7 +285,7 @@ private val playerListener = object : Player.Listener {
                                     player.prepare()
                                     player.seekTo(index, pos)
                                     player.playWhenReady = playWhenReady
-                                    ErrorLog.log("playback", "auto-fixed stream for $videoId (re-resolved)")
+                                    ErrorLog.log("playback", "auto-fixed stream for $videoId (client=$failedClient)")
                                 }
                             }
                         }.onFailure {
@@ -377,5 +378,13 @@ private inner class SessionCallback : MediaSession.Callback {
         private const val FINISHED_THRESHOLD_MS = 3_000L
         private const val NON_GAPLESS_PAUSE_MS = 450L
         private const val DUCK_VOLUME = 0.25f
+
+        private fun clientCodeFromStreamUrl(uri: String?): String {
+            if (uri.isNullOrBlank()) return ""
+            return runCatching {
+                val query = android.net.Uri.parse(uri).getQueryParameter("c") ?: return ""
+                query
+            }.getOrDefault("")
+        }
     }
 }

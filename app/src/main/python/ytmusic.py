@@ -112,6 +112,19 @@ def _run(func):
         return json.dumps({"error": str(exc) or type(exc).__name__})
 
 
+_CLIENT_BY_CODE = {
+    "ANDROID": "android",
+    "ANDROID_VR": "android_vr",
+    "IOS": "ios",
+    "TVHTML5": "tv",
+    "TVHTML5_SIMPLY_EMBEDDED_PLAYER": "tv_simply",
+    "MWEB": "mweb",
+    "WEB": "web",
+    "WEB_SAFARI": "web_safari",
+    "WEB_EMBEDDED_PLAYER": "web_embedded",
+}
+
+
 def _probe(url, headers=None):
     """Cheap Range request that confirms a resolved URL actually serves bytes.
 
@@ -129,7 +142,8 @@ def _probe(url, headers=None):
     request.add_header("Range", "bytes=0-1")
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
-            return 200 <= int(response.status) < 300
+            ctype = (response.headers.get("Content-Type") or "").lower()
+            return 200 <= int(response.status) < 300 and "text/html" not in ctype and len(response.read(16)) > 0
     except Exception:  # noqa: BLE001 - any failure means "this candidate is dead"
         return False
 
@@ -437,10 +451,11 @@ def suggest(query, limit=10):
     return _run(job)
 
 
-def _stream(target, base_format):
+def _stream(target, base_format, clients=None):
     """Pull a playable stream URL + headers. Falls back through more permissive format
     selectors AND the whole player-client ladder, so a single client's "Requested format
     is not available" never kills playback."""
+    ladder = list(clients or _CLIENTS)
 
     def job():
         import yt_dlp
@@ -458,7 +473,7 @@ def _stream(target, base_format):
         headers = {}
         last_error = None
         for fmt in (base_format, "best", "18"):
-            for client in _CLIENTS:
+            for client in ladder:
                 opts = dict(_device_opts(fmt), extract_flat=False)
                 try:
                     candidate = attempt(_apply_client(opts, client), target_url)
@@ -504,6 +519,26 @@ def resolve(video_id, max_height=720, video_url=None):
         _RESOLVE_CACHE[key] = [time.time(), payload]
         if len(_RESOLVE_CACHE) > 32:
             _RESOLVE_CACHE.pop(next(iter(_RESOLVE_CACHE)))
+    return json.dumps(payload)
+
+
+def resolve_retry(video_id, max_height=720, failed_client=""):
+    """Bypass the short-lived cache and rotate past the client whose URL just failed, so an
+    auto-fix never hands back the same dead signed URL with the same User-Agent."""
+    key = "v:%d:%s" % (int(max_height), str(video_id))
+    _RESOLVE_CACHE.pop(key, None)
+    ladder = list(_CLIENTS)
+    failed = _CLIENT_BY_CODE.get(str(failed_client or "").upper())
+    if failed in ladder:
+        idx = ladder.index(failed)
+        ladder = ladder[idx + 1:] + ladder[:idx + 1]
+    else:
+        ladder = ladder[1:] + ladder[:1]
+    payload = json.loads(
+        _stream("https://www.youtube.com/watch?v=%s" % video_id, _cap_format(int(max_height)), ladder)
+    )
+    if payload.get("url"):
+        _RESOLVE_CACHE[key] = [time.time(), payload]
     return json.dumps(payload)
 
 

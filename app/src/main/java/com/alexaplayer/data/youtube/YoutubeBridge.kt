@@ -171,6 +171,27 @@ class YoutubeBridge(context: Context) {
             )
         }
 
+    /** Re-resolve after a 403, skipping the client whose signed URL just failed. */
+    suspend fun resolveRetry(videoId: String, maxHeight: Int, failedClient: String): ResolvedStream =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject(call("resolve_retry", videoId, maxHeight, failedClient))
+            val error = payload.optString("error")
+            if (error.isNotEmpty()) throw YoutubeException(error)
+
+            val url = payload.optString("url")
+            if (url.isBlank()) throw YoutubeException("No playable audio stream")
+
+            ResolvedStream(
+                videoId = videoId,
+                url = url,
+                title = payload.optString("title"),
+                channel = payload.optString("channel"),
+                durationMs = payload.optLong("duration").secondsToMillis(),
+                thumbnailUrl = payload.optString("thumbnail"),
+                headers = payload.optJSONObject("headers")?.toStringMap() ?: emptyMap(),
+            )
+        }
+
     /**
      * A video-only + audio-only pair for the full-screen player, so resolutions above the
      * 720p muxed ceiling (1080p, 1440p, 4K) can be merged and actually displayed.
