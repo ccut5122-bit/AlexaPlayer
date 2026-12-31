@@ -48,17 +48,17 @@ _OPTS = {
 # is not enough: _probe() validates every candidate and the loop keeps walking. These names
 # are validated by yt-dlp itself, so an unknown one merely wastes a single attempt.
 _CLIENTS = [
-    "default",
-    "visionos",
-    "tv_samsung",
-    "web_embedded",
-    "mweb",
     "android",
     "ios",
-    "tv",
+    "mweb",
+    "web_embedded",
     "tv_simply",
+    "tv",
     "web_safari",
     "web",
+    "visionos",
+    "tv_samsung",
+    "default",
 ]
 
 # Stream URLs stay valid for a while; cache them so replaying a song is instant instead
@@ -129,16 +129,19 @@ _CLIENT_BY_CODE = {
 
 
 def _probe(url, headers=None):
-    """Confirm a resolved URL serves bytes the exact way Media3 will ask for them.
+    """Cheap Range request that confirms a resolved URL actually serves bytes.
 
-    Media3's DefaultHttpDataSource opens with NO Range header (position=0, length unset)
-    and sends Accept-Encoding: gzip, replaying only the yt-dlp headers StreamHeaders keeps.
-    The old bytes=0-1 probe let android_vr's itag 18 URLs through: they answer 206 to a
-    bounded Range but 403 to Media3's open-ended request, so playback died immediately with
-    a 403 even though extraction "succeeded". Probing without Range rejects those URLs and
-    makes the ladder keep walking to a client that actually plays."""
+    android_vr itag18 URLs pass a bounded Range probe but fail Media3's real open request
+    with 403, so they are rejected explicitly."""
     if not url or not str(url).startswith(("http://", "https://")):
         return False
+    try:
+        from urllib.parse import urlparse, parse_qs
+        q = parse_qs(urlparse(str(url)).query)
+        if (q.get("c", [""])[0] or "").upper() == "ANDROID_VR":
+            return False
+    except Exception:
+        pass
     import urllib.request
 
     safe = {
@@ -146,10 +149,10 @@ def _probe(url, headers=None):
         for k, v in (headers or {}).items()
         if str(k).lower() not in ("accept-encoding", "range", "connection")
     }
-    safe["Accept-Encoding"] = "identity"
     request = urllib.request.Request(str(url), headers=safe, method="GET")
+    request.add_header("Range", "bytes=0-1")
     try:
-        with urllib.request.urlopen(request, timeout=8) as response:
+        with urllib.request.urlopen(request, timeout=4) as response:
             ctype = (response.headers.get("Content-Type") or "").lower()
             return 200 <= int(response.status) < 300 and "text/html" not in ctype and len(response.read(16)) > 0
     except Exception:  # noqa: BLE001 - any failure means "this candidate is dead"
