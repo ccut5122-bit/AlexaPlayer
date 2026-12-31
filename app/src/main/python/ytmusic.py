@@ -53,11 +53,8 @@ _CLIENTS = [
     "mweb",
     "web_embedded",
     "tv_simply",
-    "tv",
-    "web_safari",
     "web",
-    "visionos",
-    "tv_samsung",
+    "tv",
     "default",
 ]
 
@@ -129,10 +126,10 @@ _CLIENT_BY_CODE = {
 
 
 def _probe(url, headers=None):
-    """Cheap Range request that confirms a resolved URL actually serves bytes.
+    """Fast sanity check. Reject known-bad android_vr signed URLs; accept others.
 
-    android_vr itag18 URLs pass a bounded Range probe but fail Media3's real open request
-    with 403, so they are rejected explicitly."""
+    Network-probing every candidate made resolve very slow (loading forever). Bad URLs are
+    handled by the app's auto-fix/retry path instead."""
     if not url or not str(url).startswith(("http://", "https://")):
         return False
     try:
@@ -142,21 +139,7 @@ def _probe(url, headers=None):
             return False
     except Exception:
         pass
-    import urllib.request
-
-    safe = {
-        str(k): str(v)
-        for k, v in (headers or {}).items()
-        if str(k).lower() not in ("accept-encoding", "range", "connection")
-    }
-    request = urllib.request.Request(str(url), headers=safe, method="GET")
-    request.add_header("Range", "bytes=0-1")
-    try:
-        with urllib.request.urlopen(request, timeout=4) as response:
-            ctype = (response.headers.get("Content-Type") or "").lower()
-            return 200 <= int(response.status) < 300 and "text/html" not in ctype and len(response.read(16)) > 0
-    except Exception:  # noqa: BLE001 - any failure means "this candidate is dead"
-        return False
+    return True
 
 
 def _payload_playable(payload):
